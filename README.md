@@ -1,19 +1,19 @@
 # multiarch-cpp-stand
 
-Тренувальний проєкт: крос-компіляція C++ hello-world під armhf (32-біт) і arm64 (64-біт) з CMake + перевірка на Raspberry Pi через GitHub Actions self-hosted runner.
+Training project: C++ hello-world cross-compilation for armhf (32-bit) and arm64 (64-bit) with CMake + verification on Raspberry Pi via a GitHub Actions self-hosted runner.
 
-## Локальне тренування (без CI)
+## Local training (without CI)
 
-### 1. Встановити крос-компілятори
+### 1. Install cross-compilers
 
 Arch Linux:
 ```bash
 sudo pacman -S aarch64-linux-gnu-gcc cmake
-paru -S arm-none-linux-gnueabihf-toolchain-bin   # готовий бінарний тулчейн, не компілюється з нуля
+paru -S arm-none-linux-gnueabihf-toolchain-bin   # prebuilt binary toolchain, not compiled from source
 ```
-(AUR-пакет `arm-linux-gnueabihf-gcc` збирає весь GCC+glibc з нуля і часто падає на bootstrap-етапах —
-для локального тренування використовуємо готовий бінарний тулчейн від ARM, звідси окремий
-`toolchains/armhf-local.cmake` нижче, з іншим префіксом компілятора.)
+(The AUR package `arm-linux-gnueabihf-gcc` builds the whole GCC+glibc from source and often fails
+at the bootstrap stages — for local training we use a prebuilt binary toolchain from ARM instead,
+hence the separate `toolchains/armhf-local.cmake` below, with a different compiler prefix.)
 
 Ubuntu/Debian:
 ```bash
@@ -21,39 +21,39 @@ sudo apt install gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
                   gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf cmake
 ```
 
-### 2. Зібрати під arm64 (Release)
+### 2. Build for arm64 (Release)
 ```bash
 cmake -S . -B build-arm64 -DCMAKE_TOOLCHAIN_FILE=toolchains/arm64.cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build-arm64
 file build-arm64/hello
 ```
 
-### 3. Зібрати під armhf (Debug)
+### 3. Build for armhf (Debug)
 ```bash
 cmake -S . -B build-armhf -DCMAKE_TOOLCHAIN_FILE=toolchains/armhf-local.cmake -DCMAKE_BUILD_TYPE=Debug
 cmake --build build-armhf
 file build-armhf/hello
 ```
-(У CI на GitHub Actions далі використовується `toolchains/armhf.cmake` — там інша назва
-компілятора, бо там працює Ubuntu/apt, а не Arch/AUR. Це нормально, обидва файли валідні,
-кожен під своє середовище.)
+(CI on GitHub Actions uses `toolchains/armhf.cmake` instead — the compiler there has a different
+name, because it runs on Ubuntu/apt, not Arch/AUR. That's expected, both files are valid,
+each for its own environment.)
 
-### 4. Перевірити розрядність/архітектуру
+### 4. Check bitness/architecture
 ```bash
 file build-arm64/hello
 file build-armhf/hello
 readelf -h build-arm64/hello | grep -E "Class|Machine"
 ```
 
-### 5. Стрипнути Release-бінарник
+### 5. Strip the Release binary
 ```bash
 aarch64-linux-gnu-strip --strip-all build-arm64/hello
-file build-arm64/hello   # має показати "not stripped" -> зникне після strip
+file build-arm64/hello   # should show "not stripped" -> disappears after strip
 ```
 
-## На Raspberry Pi
+## On the Raspberry Pi
 
-Скопіювати відповідний бінарник (arm64 для 64-бітної Raspberry Pi OS, armhf для 32-бітної) і запустити:
+Copy the matching binary (arm64 for 64-bit Raspberry Pi OS, armhf for 32-bit) and run it:
 ```bash
 scp build-arm64/hello pi@<ip>:~/hello
 ssh pi@<ip> './hello'
