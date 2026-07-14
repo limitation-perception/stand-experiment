@@ -1,0 +1,70 @@
+---
+# Реєстрація GitHub Actions self-hosted runner на Raspberry Pi.
+# Токен одноразовий і живе ~1 годину — його не можна вписати сюди заздалегідь,
+# передається окремо в момент запуску: -e "runner_token=..."
+#
+# Запуск:
+#   ansible-playbook -i inventory.ini setup_runner.yml \
+#     -e "runner_token=AAAA1111..." \
+#     -e "runner_repo_url=https://github.com/ТВІЙ_ЛОГІН/multiarch-cpp-stand"
+
+- name: Register GitHub Actions self-hosted runner
+  hosts: raspberry_pi
+  become: true
+  vars:
+    runner_version: "2.321.0"   # звір з актуальним релізом на github.com/actions/runner/releases перед запуском
+    runner_labels: "rpi"
+    runner_user: "{{ ansible_user }}"
+    runner_dir: "/home/{{ runner_user }}/actions-runner"
+
+  tasks:
+    - name: Визначити архітектуру Pi (arm64 чи arm)
+      set_fact:
+        runner_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'arm' }}"
+
+    - name: Встановити залежності
+      apt:
+        name: [curl, tar]
+        state: present
+        update_cache: true
+
+    - name: Створити директорію для раннера
+      file:
+        path: "{{ runner_dir }}"
+        state: directory
+        owner: "{{ runner_user }}"
+        mode: '0755'
+
+    - name: Завантажити архів actions-runner
+      become_user: "{{ runner_user }}"
+      get_url:
+        url: "https://github.com/actions/runner/releases/download/v{{ runner_version }}/actions-runner-linux-{{ runner_arch }}-{{ runner_version }}.tar.gz"
+        dest: "{{ runner_dir }}/runner.tar.gz"
+
+    - name: Розпакувати архів
+      become_user: "{{ runner_user }}"
+      unarchive:
+        src: "{{ runner_dir }}/runner.tar.gz"
+        dest: "{{ runner_dir }}"
+        remote_src: true
+
+    - name: Налаштувати раннер (неінтерактивно, з --unattended)
+      become_user: "{{ runner_user }}"
+      command: >
+        ./config.sh --url {{ runner_repo_url }}
+        --token {{ runner_token }}
+        --labels {{ runner_labels }}
+        --unattended --replace
+      args:
+        chdir: "{{ runner_dir }}"
+        creates: "{{ runner_dir }}/.runner"
+
+    - name: Встановити systemd-службу
+      command: ./svc.sh install {{ runner_user }}
+      args:
+        chdir: "{{ runner_dir }}"
+
+    - name: Запустити службу
+      command: ./svc.sh start
+      args:
+        chdir: "{{ runner_dir }}"

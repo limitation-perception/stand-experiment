@@ -1,0 +1,63 @@
+name: build-multiarch
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [armhf, arm64]
+        build_type: [Debug, Release]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cross toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf \
+                                   gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_TOOLCHAIN_FILE=toolchains/${{ matrix.arch }}.cmake \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Check binary architecture
+        run: file build/hello
+
+      - name: Strip (тільки для Release)
+        if: matrix.build_type == 'Release'
+        run: |
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            aarch64-linux-gnu-strip --strip-all build/hello
+          else
+            arm-linux-gnueabihf-strip --strip-all build/hello
+          fi
+          file build/hello
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hello-${{ matrix.arch }}-${{ matrix.build_type }}
+          path: build/hello
+
+  test-on-pi:
+    needs: build
+    # Заміни лейбл на той, що ти дала своєму self-hosted runner на Raspberry Pi
+    runs-on: [self-hosted, rpi]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hello-arm64-Release
+          path: .
+      - name: Run smoke test
+        run: |
+          chmod +x hello
+          file hello
+          ./hello
